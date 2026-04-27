@@ -85,6 +85,39 @@ router.put(
   }
 );
 
+// @route   DELETE /api/users/account
+// @desc    Permanently delete current user account and associated data
+// @access  Private
+router.delete('/account', protect, async (req, res) => {
+  try {
+    const userId = req.user._id;
+
+    const FocusSession = (await import('../models/FocusSession.model.js')).default;
+    const Castle = (await import('../models/Castle.model.js')).default;
+    const UserItem = (await import('../models/UserItem.model.js')).default;
+    const TreasureChest = (await import('../models/TreasureChest.model.js')).default;
+
+    // Delete dependent records first
+    await FocusSession.deleteMany({ userId });
+    await Castle.deleteMany({ userId });
+    await UserItem.deleteMany({ userId });
+    await TreasureChest.deleteMany({ userId });
+
+    // Delete user account
+    await User.findByIdAndDelete(userId);
+
+    return res.json({
+      success: true,
+      message: 'Account deleted successfully',
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Server error',
+    });
+  }
+});
+
 // @route   GET /api/users/:id
 // @desc    Get user by ID
 // @access  Private

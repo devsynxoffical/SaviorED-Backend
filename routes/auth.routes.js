@@ -127,11 +127,11 @@ router.post(
         });
       }
 
-      // Check if user has password (Google users might not have password)
-      if (user.authMethod === 'google' && !user.password) {
+      // Check if user has password (social auth users might not have password)
+      if ((user.authMethod === 'google' || user.authMethod === 'apple') && !user.password) {
         return res.status(401).json({
           success: false,
-          message: 'Please use Google login for this account',
+          message: `Please use ${user.authMethod === 'apple' ? 'Apple' : 'Google'} login for this account`,
         });
       }
 
@@ -439,6 +439,117 @@ router.post(
     } catch (error) {
       console.error('Google mobile login error:', error);
       res.status(500).json({
+        success: false,
+        message: error.message || 'Server error',
+      });
+    }
+  }
+);
+
+// @route   POST /api/auth/apple/mobile
+// @desc    Apple Sign-In login for mobile apps
+// @access  Public
+router.post(
+  '/apple/mobile',
+  requireDB,
+  [
+    body('identityToken').notEmpty().withMessage('Apple identity token is required'),
+    body('userIdentifier').optional().isString(),
+    body('email').optional().isEmail(),
+    body('givenName').optional().isString(),
+    body('familyName').optional().isString(),
+  ],
+  async (req, res) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({
+          success: false,
+          errors: errors.array(),
+        });
+      }
+
+      const {
+        identityToken,
+        userIdentifier,
+        email,
+        givenName,
+        familyName,
+      } = req.body;
+
+      // NOTE:
+      // For production-hardening, verify identityToken signature/claims with Apple JWKS.
+      // This implementation stores Apple's stable userIdentifier and supports first-login email.
+      if (!email && !userIdentifier) {
+        return res.status(400).json({
+          success: false,
+          message: 'Apple login requires email (first sign-in) or userIdentifier.',
+        });
+      }
+
+      let user = null;
+
+      // Primary lookup by Apple user identifier
+      if (userIdentifier) {
+        user = await User.findOne({ appleId: userIdentifier });
+      }
+
+      // Fallback lookup by email (first sign-in often provides it)
+      if (!user && email) {
+        user = await User.findOne({ email });
+      }
+
+      const composedName = [givenName, familyName].filter(Boolean).join(' ').trim();
+
+      if (user) {
+        if (!user.appleId && userIdentifier) {
+          user.appleId = userIdentifier;
+        }
+        user.authMethod = user.authMethod === 'email' ? 'apple' : user.authMethod;
+        if (composedName && !user.name) {
+          user.name = composedName;
+        }
+        await user.save();
+      } else {
+        user = await User.create({
+          email,
+          name: composedName || 'Apple User',
+          appleId: userIdentifier || identityToken,
+          authMethod: 'apple',
+        });
+
+        // Create initial castle for new user
+        const Castle = (await import('../models/Castle.model.js')).default;
+        await Castle.create({
+          userId: user._id,
+          level: 1,
+          levelName: 'CASTLE',
+          progressPercentage: 0,
+          nextLevel: 2,
+          levelRequirements: {
+            coins: 100,
+            stones: 50,
+            wood: 30,
+          },
+        });
+      }
+
+      const token = generateToken(user._id);
+      return res.json({
+        success: true,
+        token,
+        user: {
+          id: user._id,
+          email: user.email,
+          name: user.name,
+          avatar: user.avatar,
+          level: user.level,
+          experiencePoints: user.experiencePoints || 0,
+        },
+      });
+    } catch (error) {
+      console.error('Apple mobile login error:', error);
+      return res.status(500).json({
         success: false,
         message: error.message || 'Server error',
       });

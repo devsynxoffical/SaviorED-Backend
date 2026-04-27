@@ -31,9 +31,14 @@ const userSchema = new mongoose.Schema(
       sparse: true,
       unique: true,
     },
+    appleId: {
+      type: String,
+      sparse: true,
+      unique: true,
+    },
     authMethod: {
       type: String,
-      enum: ['email', 'google'],
+      enum: ['email', 'google', 'apple'],
       default: 'email',
     },
     role: {
