@@ -191,3 +191,10 @@ db.users.updateOne(
 
 Private - SaviorED Project
 
+
+## Social login verification
+
+`/api/auth/apple/mobile` and `/api/auth/google/mobile` verify the sign-in token with Apple / Google before logging a user in. Optional environment variables:
+
+- `APPLE_BUNDLE_IDS`: comma-separated iOS bundle IDs accepted as the Apple token audience. Default: `com.devsynx.kingdomfocus,com.hassanjaber.saviored`
+- `GOOGLE_CLIENT_IDS`: comma-separated Google OAuth client IDs accepted as the ID token audience. If unset, any Google-issued token with a verified email is accepted.

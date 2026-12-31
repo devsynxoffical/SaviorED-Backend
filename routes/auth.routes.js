@@ -6,6 +6,11 @@ import { protect } from '../middleware/auth.middleware.js';
 import { requireDB } from '../config/database.js';
 import passport from 'passport';
 import '../config/passport.js';
+import {
+  verifyAppleIdentityToken,
+  verifyGoogleCredential,
+  InvalidTokenError,
+} from '../utils/verifySocialTokens.js';
 
 const router = express.Router();
 
@@ -359,7 +364,7 @@ router.post(
         });
       }
 
-      const { idToken, accessToken, email, name, photo } = req.body;
+      const { idToken, accessToken, name, photo } = req.body;
 
       // Validate that we have either idToken or accessToken
       if (!idToken && !accessToken) {
@@ -375,10 +380,19 @@ router.post(
         });
       }
 
-      // Verify Google credentials
-      // Note: In production, you should verify the token with Google's API
-      // For now, we'll create/login user based on the provided info
-      
+      // Verify the credential with Google and use the email Google confirms,
+      // never the email the client sent.
+      let verified;
+      try {
+        verified = await verifyGoogleCredential({ idToken, accessToken });
+      } catch (e) {
+        if (e instanceof InvalidTokenError) {
+          return res.status(401).json({ success: false, message: e.message });
+        }
+        throw e;
+      }
+      const email = verified.email;
+
       // Check if user exists with this email
       let user = await User.findOne({ email });
 
@@ -469,23 +483,22 @@ router.post(
         });
       }
 
-      const {
-        identityToken,
-        userIdentifier,
-        email,
-        givenName,
-        familyName,
-      } = req.body;
+      const { identityToken, givenName, familyName } = req.body;
 
-      // NOTE:
-      // For production-hardening, verify identityToken signature/claims with Apple JWKS.
-      // This implementation stores Apple's stable userIdentifier and supports first-login email.
-      if (!email && !userIdentifier) {
-        return res.status(400).json({
-          success: false,
-          message: 'Apple login requires email (first sign-in) or userIdentifier.',
-        });
+      // Verify the identity token with Apple's public keys. The Apple user ID
+      // and email come from the verified token, never from the request body.
+      let payload;
+      try {
+        payload = await verifyAppleIdentityToken(identityToken);
+      } catch (e) {
+        if (e instanceof InvalidTokenError) {
+          return res.status(401).json({ success: false, message: e.message });
+        }
+        throw e;
       }
+      const userIdentifier = payload.sub;
+      const emailVerified = payload.email_verified === true || payload.email_verified === 'true';
+      const email = payload.email && emailVerified ? payload.email : undefined;
 
       let user = null;
 
@@ -514,7 +527,7 @@ router.post(
         user = await User.create({
           email,
           name: composedName || 'Apple User',
-          appleId: userIdentifier || identityToken,
+          appleId: userIdentifier,
           authMethod: 'apple',
         });
 
